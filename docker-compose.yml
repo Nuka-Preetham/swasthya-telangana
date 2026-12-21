@@ -1,0 +1,68 @@
+services:
+  db:
+    build:
+      context: ./db
+      dockerfile: Dockerfile
+    container_name: swasthya_telangana_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-swasthya_telangana}
+      POSTGRES_USER: ${POSTGRES_USER:-swasthya_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-swasthya_dev_password}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-swasthya_admin} -d ${POSTGRES_DB:-swasthya_telangana}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: swasthya_telangana_api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_NAME: ${APP_NAME:-Swasthya Telangana}
+      APP_ENV: ${APP_ENV:-production}
+      SECRET_KEY: ${SECRET_KEY:-change-me-in-production-at-least-32-chars}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-swasthya_admin}:${POSTGRES_PASSWORD:-swasthya_dev_password}@db:5432/${POSTGRES_DB:-swasthya_telangana}
+      DATABASE_READONLY_URL: postgresql+psycopg://swasthya_reader:${READONLY_PASSWORD:-swasthya_reader_ro_pass}@db:5432/${POSTGRES_DB:-swasthya_telangana}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.0-flash}
+      GEMINI_RPM_LIMIT: ${GEMINI_RPM_LIMIT:-12}
+      GEMINI_DAILY_LIMIT: ${GEMINI_DAILY_LIMIT:-1000}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2}
+      EMBEDDING_DIMENSION: ${EMBEDDING_DIMENSION:-384}
+      ADMIN_DEFAULT_EMAIL: ${ADMIN_DEFAULT_EMAIL:-admin@swasthyatelangana.local}
+      ADMIN_DEFAULT_PASSWORD: ${ADMIN_DEFAULT_PASSWORD:-SwasthyaAdmin#2026}
+      DATA_REFRESH_ENABLED: ${DATA_REFRESH_ENABLED:-true}
+      DATA_REFRESH_INTERVAL_HOURS: ${DATA_REFRESH_INTERVAL_HOURS:-24}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend/data:/app/data
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
+    container_name: swasthya_telangana_web
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "3000:80"
+
+volumes:
+  pgdata:
